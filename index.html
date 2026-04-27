@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Еко Мисия: Пазител</title>
+    
+    <!-- PWA / Mobile Meta Tags -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="theme-color" content="#0f172a">
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@400;700;900&display=swap');
+        
+        :root {
+            --sat: env(safe-area-inset-top);
+            --sar: env(safe-area-inset-right);
+            --sab: env(safe-area-inset-bottom);
+            --sal: env(safe-area-inset-left);
+        }
+
+        body { 
+            font-family: 'Montserrat', sans-serif; 
+            background: #0f172a; 
+            color: #f8fafc;
+            overflow: hidden; /* Prevent bounce scrolling on iOS */
+            height: 100%;
+            width: 100%;
+            position: fixed;
+        }
+
+        .glass { 
+            background: rgba(255, 255, 255, 0.05); 
+            backdrop-filter: blur(12px); 
+            border: 1px solid rgba(255, 255, 255, 0.1); 
+        }
+
+        .choice-btn { 
+            -webkit-tap-highlight-color: transparent;
+            transition: transform 0.1s active;
+        }
+        
+        .choice-btn:active {
+            transform: scale(0.96);
+            background: rgba(52, 211, 153, 0.2);
+        }
+
+        .floating { animation: float 4s ease-in-out infinite; }
+        @keyframes float { 
+            0%, 100% { transform: translateY(0px); } 
+            50% { transform: translateY(-8px); } 
+        }
+
+        /* Заема цялото пространство, съобразено с мобилните екрани */
+        #main-wrapper {
+            padding-top: var(--sat);
+            padding-bottom: var(--sab);
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+    </style>
+</head>
+<body class="flex items-center justify-center">
+
+    <div id="main-wrapper" class="w-full max-w-md mx-auto relative flex flex-col">
+        
+        <!-- UI Header -->
+        <div id="ui-header" class="hidden px-6 py-4 flex justify-between items-center bg-black/20 border-b border-white/5">
+            <div class="flex flex-col flex-1">
+                <div class="flex justify-between mb-1 items-center">
+                    <span class="text-[9px] uppercase tracking-widest text-emerald-400 font-bold">Здраве на планетата</span>
+                    <span id="progress-text" class="text-[10px] text-gray-500 font-bold">1 / 6</span>
+                </div>
+                <div class="w-full h-2 bg-gray-800 rounded-full overflow-hidden">
+                    <div id="health-bar" class="h-full bg-gradient-to-r from-red-500 via-yellow-400 to-emerald-500 transition-all duration-700" style="width: 100%"></div>
+                </div>
+            </div>
+            <div class="ml-4">
+                <div id="planet-emoji" class="text-3xl floating">🌍</div>
+            </div>
+        </div>
+
+        <!-- Scrollable content area -->
+        <div id="screen-content" class="flex-1 overflow-y-auto px-6 py-4 flex flex-col justify-center">
+            <!-- Content injected by JS -->
+        </div>
+
+        <!-- Bottom Stats -->
+        <div id="bottom-stats" class="hidden px-6 py-4 bg-black/40 grid grid-cols-3 gap-2 text-center text-[10px] uppercase tracking-tight border-t border-white/5">
+            <div class="glass py-2 rounded-xl">💧 <span id="water-stat" class="font-bold text-blue-400">0</span> мл</div>
+            <div class="glass py-2 rounded-xl">☁️ <span id="co2-stat" class="font-bold text-red-400">0</span> г</div>
+            <div class="glass py-2 rounded-xl">⚡ <span id="energy-stat" class="font-bold text-yellow-400">0</span> Wh</div>
+        </div>
+
+        <!-- Admin Access -->
+        <div class="py-2 flex justify-center opacity-10">
+            <button onclick="showTeacherLogin()" class="text-[8px] uppercase text-gray-500">Admin</button>
+        </div>
+    </div>
+
+    <!-- Info Modal -->
+    <div id="modal" class="fixed inset-0 bg-black/90 hidden items-center justify-center p-6 z-50 backdrop-blur-md">
+        <div class="bg-slate-900 rounded-[2rem] p-8 max-w-xs w-full border border-emerald-500/20 shadow-2xl">
+            <div id="modal-icon" class="text-5xl mb-4 text-center">💡</div>
+            <h3 class="text-lg font-black mb-3 text-emerald-400 text-center uppercase tracking-tight">ЗНАЕШЕ ЛИ?</h3>
+            <p id="modal-text" class="text-gray-300 mb-8 text-center text-sm leading-relaxed"></p>
+            <button onclick="closeModal()" class="w-full bg-emerald-500 text-slate-950 py-4 rounded-2xl font-black text-md transition shadow-lg active:scale-95 uppercase">Продължи</button>
+        </div>
+    </div>
+
+    <script>
+        const questionBank = [
+            { title: "AI Помощник", text: "Трябва да напишеш есе. Как ще използваш изкуствения интелект?", image: "🤖",
+                options: [
+                    { text: "AI да го напише вместо мен", impact: { water: 500, co2: 50, energy: 40, health: -15 }, feedback: "AI сървърите са жадни! Една сесия от 30 въпроса може да 'изпие' 500 мл вода за охлаждане.", icon: "🚱" },
+                    { text: "Търся сам информация", impact: { water: 10, co2: 2, energy: 5, health: 5 }, feedback: "Браво! Търсенето в интернет е стотици пъти по-екологично от генерирането на нов текст с AI.", icon: "✅" }
+                ]
+            },
+            { title: "Видео Маратон", text: "Гледаш влогъри на телефона си. Каква резолюция ще пуснеш?", image: "🎥",
+                options: [
+                    { text: "Най-високата (4K)", impact: { water: 30, co2: 120, energy: 60, health: -10 }, feedback: "На малък екран 4K хаби 10 пъти повече енергия от HD, без да виждаш разлика.", icon: "🔥" },
+                    { text: "Стандартна (720p)", impact: { water: 5, co2: 15, energy: 8, health: 10 }, feedback: "Умен избор! Спестяваш батерия и данни, без да губиш удоволствието.", icon: "💎" }
+                ]
+            },
+            { title: "Поща", text: "Имаш стотици стари имейли. Какво ще направиш?", image: "📧",
+                options: [
+                    { text: "Оставям ги, не пречат", impact: { water: 10, co2: 20, energy: 15, health: -5 }, feedback: "Всеки имейл заема място на сървър, който гори ток 24/7. 500 имейла = 1 км шофиране с кола.", icon: "📂" },
+                    { text: "Изтривам ги днес", impact: { water: 0, co2: -5, energy: -2, health: 15 }, feedback: "Чиста поща = чиста планета! Изтриването на ненужни мейли облекчава центровете за данни.", icon: "🧹" }
+                ]
+            },
+            { title: "Гейминг", text: "Искаш нова игра. Как ще я стартираш?", image: "🎮",
+                options: [
+                    { text: "Стриймвам я (Cloud)", impact: { water: 100, co2: 150, energy: 120, health: -20 }, feedback: "Cloud Gaming-ът изисква постоянно предаване на тежки данни - най-тежкият начин за игра.", icon: "☁️" },
+                    { text: "Инсталирам я локално", impact: { water: 5, co2: 10, energy: 20, health: 5 }, feedback: "Локалното инсталиране натоварва сървърите само веднъж при тегленето.", icon: "💿" }
+                ]
+            },
+            { title: "Онлайн Урок", text: "В онлайн час си. Трябва ли камерата ти да е винаги включена?", image: "📷",
+                options: [
+                    { text: "Винаги включена", impact: { water: 20, co2: 30, energy: 25, health: -5 }, feedback: "Видео връзката изисква много енергия. Ако я изключваш, намаляваш отпечатъка с 96%!", icon: "🎥" },
+                    { text: "Само когато говоря", impact: { water: 2, co2: 2, energy: 2, health: 10 }, feedback: "Топ избор! Това е лесен начин да си еко, докато учиш.", icon: "🔇" }
+                ]
+            },
+            { title: "Нов Телефон?", text: "Твоят телефон работи, но излезе по-нов модел. Какво правиш?", image: "📱",
+                options: [
+                    { text: "Купувам го веднага!", impact: { water: 12000, co2: 80000, energy: 5000, health: -50 }, feedback: "Шок! За един нов телефон трябват 12,000 литра вода – колкото пиеш за 15 години!", icon: "🛑" },
+                    { text: "Ще ползвам моя още", impact: { water: 0, co2: 0, energy: 0, health: 30 }, feedback: "Герой! Удължаването на живота на техниката е най-важно за Земята.", icon: "🌱" }
+                ]
+            },
+            { title: "Dark Mode", text: "Избираш тема за телефона си. Коя предпочиташ?", image: "🌓",
+                options: [
+                    { text: "Светла тема", impact: { water: 0, co2: 10, energy: 15, health: -5 }, feedback: "При OLED екраните светлите пиксели хабят много повече ток от тъмните.", icon: "☀️" },
+                    { text: "Тъмна тема", impact: { water: 0, co2: 0, energy: -10, health: 10 }, feedback: "Dark Mode пести до 60% енергия и щади очите ти!", icon: "🌙" }
+                ]
+            },
+            { title: "Музика", text: "Слушаш любим албум за 100-тен път.", image: "🎧",
+                options: [
+                    { text: "Стриймвам го онлайн", impact: { water: 10, co2: 15, energy: 10, health: -5 }, feedback: "Постоянното стриймване на едно и също нещо хаби енергия излишно.", icon: "📡" },
+                    { text: "Свалих го офлайн", impact: { water: 0, co2: 2, energy: 2, health: 10 }, feedback: "Умно! Свалянето веднъж пести данни и батерия всеки следващ път.", icon: "💾" }
+                ]
+            },
+            { title: "AI Картини", text: "Трябва ти картинка за проект. Как ще я намериш?", image: "🎨",
+                options: [
+                    { text: "Генерирам я с AI", impact: { water: 100, co2: 20, energy: 30, health: -10 }, feedback: "Едно генерирано с AI изображение хаби ток колкото цяло зареждане на телефона ти!", icon: "🖼️" },
+                    { text: "Търся готова снимка", impact: { water: 2, co2: 2, energy: 2, health: 5 }, feedback: "Търсенето на готова снимка е много по-леко от 'измислянето' ѝ от AI.", icon: "📷" }
+                ]
+            },
+            { title: "TikTok", text: "Имаш 15 минути. Какво ще правиш?", image: "🤳",
+                options: [
+                    { text: "Скролвам видеа", impact: { water: 40, co2: 50, energy: 40, health: -10 }, feedback: "Видео платформите са най-големият товар за интернет. Всяко превъртане пуска нов сървър.", icon: "⏳" },
+                    { text: "Чета статия", impact: { water: 2, co2: 2, energy: 5, health: 10 }, feedback: "Текстът е лек! Зареждането му хаби нищожно количество енергия спрямо видеото.", icon: "📖" }
+                ]
+            },
+            { title: "Стара Техника", text: "Старият ти таблет не става за нищо. Какво правиш?", image: "📟",
+                options: [
+                    { text: "В кофата за боклук", impact: { water: 500, co2: 1000, energy: 200, health: -30 }, feedback: "Отпадъците съдържат тежки метали, които тровят почвата и водата за векове.", icon: "⚠️" },
+                    { text: "За рециклиране", impact: { water: 0, co2: -100, energy: -50, health: 25 }, feedback: "Браво! Ценните метали ще бъдат извлечени и използвани отново.", icon: "♻️" }
+                ]
+            },
+            { title: "Интернет", text: "Вкъщи си. Коя мрежа ще ползваш?", image: "📶",
+                options: [
+                    { text: "Мобилни данни", impact: { water: 10, co2: 40, energy: 35, health: -10 }, feedback: "Мобилните мрежи (4G/5G) хабят много повече ток от домашния Wi-Fi.", icon: "📶" },
+                    { text: "Домашният Wi-Fi", impact: { water: 2, co2: 5, energy: 5, health: 10 }, feedback: "Wi-Fi е по-зеленият начин за връзка и пести батерията ти!", icon: "🏠" }
+                ]
+            },
+            { title: "Облак", text: "Имаш хиляди стари снимки в облака, които не гледаш.", image: "☁️",
+                options: [
+                    { text: "Оставям ги", impact: { water: 50, co2: 100, energy: 80, health: -15 }, feedback: "90% от данните в облака никога не се отварят, но сървърите им горят ток денонощно.", icon: "🌚" },
+                    { text: "Чистя по малко", impact: { water: 0, co2: -10, energy: -5, health: 20 }, feedback: "Всяко изчистено меме помага да не се строят нови огромни центрове за данни.", icon: "✨" }
+                ]
+            },
+            { title: "Умна Лампа", text: "Имаш смарт лампа. Винаги ли е включена в контакта?", image: "💡",
+                options: [
+                    { text: "Да, винаги", impact: { water: 5, co2: 15, energy: 20, health: -5 }, feedback: "Смарт устройствата хабят ток, дори когато са загасени, за да чакат Wi-Fi сигнал.", icon: "🔌" },
+                    { text: "Спирам я от ключа", impact: { water: 0, co2: 0, energy: -5, health: 10 }, feedback: "Механичното спиране е единственият начин да спреш консумацията на 100%.", icon: "🔘" }
+                ]
+            },
+            { title: "Търсене", text: "Търсиш нещо за училище. Коя търсачка избираш?", image: "🔍",
+                options: [
+                    { text: "Стандартна", impact: { water: 2, co2: 2, energy: 2, health: 5 }, feedback: "Бързо е, но всяко запитване има малък скрит отпечатък.", icon: "🔎" },
+                    { text: "Екологична", impact: { water: 2, co2: -50, energy: 2, health: 20 }, feedback: "Супер! Еко търсачките използват парите си, за да садят дървета.", icon: "🌳" }
+                ]
+            },
+            { title: "Батерия", text: "Телефонът ти е на 90%. Какво правиш?", image: "🔋",
+                options: [
+                    { text: "Зареждам до 100%", impact: { water: 5, co2: 10, energy: 20, health: -10 }, feedback: "Зареждането до 100% хаби излишен ток и износва батерията ти по-бързо.", icon: "⌛" },
+                    { text: "Вадя го", impact: { water: 0, co2: 0, energy: 0, health: 15 }, feedback: "Здравата батерия означава по-дълъг живот за телефона и по-малко боклук.", icon: "🔌" }
+                ]
+            },
+            { title: "Крипто", text: "Искаш да генерираш криптовалута на лаптопа си.", image: "🪙",
+                options: [
+                    { text: "Пускам го", impact: { water: 200, co2: 500, energy: 400, health: -30 }, feedback: "Този процес хаби повече ток от цели държави! Планетата загрява бързо от това.", icon: "💸" },
+                    { text: "Отказвам се", impact: { water: 0, co2: 0, energy: 0, health: 10 }, feedback: "Умно! Лаптопът ти ще живее по-дълго, а въздухът ще е по-чист.", icon: "🧘" }
+                ]
+            },
+            { title: "Чат", text: "Искаш да кажеш нещо на приятел.", image: "💬",
+                options: [
+                    { text: "Видео съобщение", impact: { water: 5, co2: 10, energy: 10, health: -5 }, feedback: "Видеото е тежко. Всяка секунда изисква огромна работа от сървърите.", icon: "📹" },
+                    { text: "Текст", impact: { water: 0.1, co2: 0.1, energy: 0.1, health: 10 }, feedback: "Текстът е супер лек за планетата и се праща мигновено.", icon: "⌨️" }
+                ]
+            },
+            { title: "Карти", text: "Търсиш път до непознато място.", image: "🗺️",
+                options: [
+                    { text: "Карта офлайн", impact: { water: 0.5, co2: 1, energy: 1, health: 10 }, feedback: "Свалянето веднъж пести батерия и постоянен трафик, докато вървиш.", icon: "📍" },
+                    { text: "Карта онлайн", impact: { water: 5, co2: 8, energy: 10, health: -5 }, feedback: "Постоянното теглене на карти натоварва мрежата непрекъснато.", icon: "📡" }
+                ]
+            },
+            { title: "Книги", text: "Искаш нова книга за четене.", image: "📖",
+                options: [
+                    { text: "Електронна", impact: { water: 50, co2: 100, energy: 50, health: 10 }, feedback: "Е-четците са супер, ако четеш много. Иначе хартията е по-зелена.", icon: "👓" },
+                    { text: "От библиотека", impact: { water: 0, co2: 0, energy: 0, health: 30 }, feedback: "Библиотеката е най-доброто! Една книга се ползва от стотици хора.", icon: "📚" }
+                ]
+            }
+        ];
+
+        const state = {
+            currentQuestions: [],
+            currentIndex: -1,
+            water: 0,
+            co2: 0,
+            energy: 0,
+            health: 100,
+            isIntro: true
+        };
+
+        function shuffle(array) {
+            return array.sort(() => Math.random() - 0.5);
+        }
+
+        function initGame() {
+            state.water = 0; state.co2 = 0; state.energy = 0; state.health = 100;
+            state.currentIndex = 0; state.isIntro = false;
+            state.currentQuestions = shuffle([...questionBank]).slice(0, 6);
+            render();
+        }
+
+        function render() {
+            const content = document.getElementById('screen-content');
+            const header = document.getElementById('ui-header');
+            const footer = document.getElementById('bottom-stats');
+
+            if (state.isIntro) {
+                header.classList.add('hidden');
+                footer.classList.add('hidden');
+                content.innerHTML = `
+                    <div class="text-center">
+                        <div class="text-8xl mb-6 floating">🛡️</div>
+                        <h1 class="text-3xl font-black mb-4 leading-tight uppercase italic">ЕКО МИСИЯ:<br><span class='text-emerald-400'>Пазител</span></h1>
+                        <p class="text-gray-400 mb-8 text-sm px-4 font-bold">Разбери как твоите дигитални навици променят света. Готов ли си?</p>
+                        <button onclick="initGame()" class="w-full bg-emerald-500 text-slate-900 py-5 rounded-2xl font-black text-lg shadow-lg active:scale-95 transition uppercase tracking-widest">
+                            ЗАПОЧНИ
+                        </button>
+                    </div>
+                `;
+                return;
+            }
+
+            header.classList.remove('hidden');
+            footer.classList.remove('hidden');
+            const q = state.currentQuestions[state.currentIndex];
+            document.getElementById('progress-text').innerText = `${state.currentIndex + 1} / 6`;
+
+            let optionsHtml = q.options.map((opt, idx) => `
+                <button onclick="makeChoice(${idx})" class="choice-btn w-full mb-3 p-4 text-left glass rounded-2xl flex items-center gap-4 group">
+                    <div class="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center text-[10px] font-black">${idx === 0 ? 'A' : 'B'}</div>
+                    <span class="text-sm font-bold text-gray-200 leading-tight">${opt.text}</span>
+                </button>
+            `).join('');
+
+            content.innerHTML = `
+                <div class="mb-6 text-center">
+                    <div class="text-5xl mb-2">${q.image}</div>
+                    <h2 class="text-xl font-black text-emerald-400 mb-1 uppercase tracking-tight">${q.title}</h2>
+                    <p class="text-gray-400 text-xs px-2 italic leading-relaxed">${q.text}</p>
+                </div>
+                <div class="space-y-0">${optionsHtml}</div>
+            `;
+            updateUI();
+        }
+
+        function updateUI() {
+            document.getElementById('water-stat').innerText = Math.round(state.water);
+            document.getElementById('co2-stat').innerText = Math.round(state.co2);
+            document.getElementById('energy-stat').innerText = Math.round(state.energy);
+            
+            const healthBar = document.getElementById('health-bar');
+            const displayHealth = Math.min(Math.max(state.health, 0), 100);
+            healthBar.style.width = displayHealth + '%';
+            
+            const emoji = document.getElementById('planet-emoji');
+            if (displayHealth > 75) emoji.innerText = '🌍';
+            else if (displayHealth > 50) emoji.innerText = '🤨';
+            else if (displayHealth > 25) emoji.innerText = '🥵';
+            else emoji.innerText = '💀';
+        }
+
+        function makeChoice(idx) {
+            const q = state.currentQuestions[state.currentIndex];
+            const choice = q.options[idx];
+            state.water += choice.impact.water; state.co2 += choice.impact.co2;
+            state.energy += choice.impact.energy; state.health += choice.impact.health;
+            showModal(choice.icon, choice.feedback);
+        }
+
+        function showModal(icon, text) {
+            document.getElementById('modal-icon').innerText = icon;
+            document.getElementById('modal-text').innerText = text;
+            document.getElementById('modal').classList.remove('hidden');
+            document.getElementById('modal').classList.add('flex');
+        }
+
+        function closeModal() {
+            document.getElementById('modal').classList.add('hidden');
+            document.getElementById('modal').classList.remove('flex');
+            if (state.currentIndex < 5) { state.currentIndex++; render(); }
+            else { showFinalResults(); }
+        }
+
+        function showFinalResults() {
+            const content = document.getElementById('screen-content');
+            document.getElementById('ui-header').classList.add('hidden');
+            document.getElementById('bottom-stats').classList.add('hidden');
+            
+            let rank, color, icon;
+            if (state.health > 80) { rank = "ЕКО-ЛЕГЕНДА"; color = "text-emerald-400"; icon="🏆"; confetti({particleCount: 150, spread: 70, origin: {y: 0.6}}); }
+            else if (state.health > 40) { rank = "ПАЗИТЕЛ"; color = "text-yellow-400"; icon="🍃"; }
+            else { rank = "КОНСУМАТОР"; color = "text-red-400"; icon="⚠️"; }
+
+            content.innerHTML = `
+                <div class="text-center py-4 overflow-y-auto">
+                    <div class="text-6xl mb-4">${icon}</div>
+                    <h2 class="text-[10px] uppercase text-gray-500 mb-1 font-bold">Твоят ранг</h2>
+                    <h1 class="text-3xl font-black mb-6 ${color}">${rank}</h1>
+                    <div class="grid grid-cols-3 gap-2 mb-6">
+                        <div class="glass p-3 rounded-xl border-b-2 border-blue-500/50">
+                            <div class="text-lg">💧</div>
+                            <div class="text-[8px] text-gray-500 uppercase">Вода</div>
+                            <div class="font-bold text-xs">${Math.round(state.water)}</div>
+                        </div>
+                        <div class="glass p-3 rounded-xl border-b-2 border-red-500/50">
+                            <div class="text-lg">☁️</div>
+                            <div class="text-[8px] text-gray-500 uppercase">CO₂</div>
+                            <div class="font-bold text-xs">${Math.round(state.co2)}</div>
+                        </div>
+                        <div class="glass p-3 rounded-xl border-b-2 border-yellow-500/50">
+                            <div class="text-lg">⚡</div>
+                            <div class="text-[8px] text-gray-500 uppercase">Ток</div>
+                            <div class="font-bold text-xs">${Math.round(state.energy)}</div>
+                        </div>
+                    </div>
+                    <p class="text-gray-400 text-[10px] italic mb-8 px-4">Ако всяко дете направи тези малки стъпки, ще спестим ресурси колкото да напълним цели язовири!</p>
+                    <button onclick="location.reload()" class="w-full bg-white text-slate-950 py-5 rounded-2xl font-black text-md active:scale-95 transition uppercase shadow-xl">Нова Мисия</button>
+                </div>
+            `;
+        }
+
+        function showTeacherLogin() {
+            const pass = prompt("Парола:");
+            if (pass === "vilidaf76") {
+                const content = document.getElementById('screen-content');
+                document.getElementById('ui-header').classList.add('hidden');
+                document.getElementById('bottom-stats').classList.add('hidden');
+                content.innerHTML = `
+                    <div class="text-left text-[10px] space-y-4">
+                        <h2 class="text-xl font-black text-emerald-400 uppercase italic">Учителски панел</h2>
+                        <p>Играта е за всички ученици. Целта е да разберат, че интернет има физически отпечатък.</p>
+                        <ul class="space-y-2">
+                            <li class="p-2 glass rounded-lg border-l-2 border-blue-500"><b>Вода:</b> Сървърите се охлаждат с вода, която се изпарява.</li>
+                            <li class="p-2 glass rounded-lg border-l-2 border-red-500"><b>CO₂:</b> Видеото е 60% от целия интернет трафик.</li>
+                            <li class="p-2 glass rounded-lg border-l-2 border-yellow-500"><b>Е-отпадъци:</b> Новите телефони тровят почвата при изхвърляне.</li>
+                        </ul>
+                        <button onclick="location.reload()" class="mt-4 text-emerald-400 font-bold underline uppercase">Затвори</button>
+                    </div>
+                `;
+            }
+        }
+        window.onload = render;
+    </script>
+</body>
+</html>
